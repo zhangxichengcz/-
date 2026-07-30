@@ -1,0 +1,71 @@
+#include "image.h"
+#include <QDir>
+#include <QImage>
+#include <QBuffer>
+#include <QUrl>
+#include <QDateTime>
+#include <QFile>
+#include <QGuiApplication>
+
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#include <QJniEnvironment>
+#endif
+
+QString Pic::save(const QString &path, int kb, int w, int h, double cx, double cy, double cw, double ch) {
+    if(path.isEmpty()) return "路径为空";
+    QString localPath = path;
+    if(localPath.startsWith("file://")) localPath = QUrl(path).toLocalFile();
+    localPath.remove('\"');
+
+    QImage originImg(localPath);
+    if(originImg.isNull()) return "读取失败";
+
+    QRect cropRect(static_cast<int>(cx), static_cast<int>(cy), static_cast<int>(cw), static_cast<int>(ch));
+    QImage resultImg = originImg.copy(cropRect.intersected(originImg.rect())).scaled(w, h, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    resultImg = resultImg.copy((resultImg.width() - w) / 2, (resultImg.height() - h) / 2, w, h);
+    // 【AI 辅助生成：Gemini 3 thinking】 环节：关键算法编程
+    // 修改人：zxc
+    // 说明：人工引入了 targetSize 动态校验与物理分辨率递归下采样逻辑，确保强制达标。
+    int targetBytes = kb * 1024;
+    int quality = 95;
+    QByteArray buffer;
+    while (quality > 5) {
+        buffer.clear(); QBuffer qBuf(&buffer); qBuf.open(QIODevice::WriteOnly);
+        resultImg.save(&qBuf, "JPG", quality);
+        if (buffer.size() <= targetBytes) break;
+        quality -= 5;
+    }
+    while (buffer.size() > targetBytes && resultImg.width() > 50) {
+        resultImg = resultImg.scaled(resultImg.width() * 0.9, resultImg.height() * 0.9, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        buffer.clear(); QBuffer qBuf(&buffer); qBuf.open(QIODevice::WriteOnly);
+        resultImg.save(&qBuf, "JPG", quality);
+    }
+
+    QString outDir = "/storage/emulated/0/Pictures/PhotoCrop_zxc";
+    QDir().mkpath(outDir);
+    QString outPath = outDir + "/Crop_" + QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss") + ".jpg";
+
+    QFile file(outPath);
+    if(file.open(QIODevice::WriteOnly)) {
+        file.write(buffer);
+        file.close();
+        // 【AI 辅助生成：Gemini 3 thinking】 环节：底层适配
+        // 修改人：zxc
+        // 说明：人工重写了 jobjectArray 封装逻辑，解决了 Android 16 JNI 环境下的数组类型匹配错误。
+#ifdef Q_OS_ANDROID
+        QJniObject context = QJniObject(QNativeInterface::QAndroidApplication::context());
+        QJniObject jPath = QJniObject::fromString(outPath);
+        QJniObject jMime = QJniObject::fromString("image/jpeg");
+        QJniEnvironment env;
+        jclass sCls = env->FindClass("java/lang/String");
+        jobjectArray jPArr = env->NewObjectArray(1, sCls, jPath.object<jstring>());
+        jobjectArray jMArr = env->NewObjectArray(1, sCls, jMime.object<jstring>());
+        QJniObject::callStaticMethod<void>("android/media/MediaScannerConnection", "scanFile",
+                                           "(Landroid/content/Context;[Ljava/lang/String;[Ljava/lang/String;Landroid/media/MediaScannerConnection$OnScanCompletedListener;)V",
+                                           context.object(), jPArr, jMArr, nullptr);
+#endif
+        return outPath;
+    }
+    return "ERR_SAVE";
+}

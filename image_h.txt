@@ -1,0 +1,14 @@
+#ifndef IMAGE_H
+#define IMAGE_H
+#include <QObject>
+#include <QStringList>
+
+class Pic : public QObject {
+    Q_OBJECT
+public:
+    explicit Pic(QObject *p = nullptr) : QObject(p) {}
+    Q_INVOKABLE QString save(const QString &path, int kb, int w, int h, double cx, double cy, double cw, double ch);
+
+
+};
+#endif

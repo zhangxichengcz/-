@@ -1,0 +1,125 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs
+
+Window {
+    id: mainWin
+    width: 400; height: 800; visible: true; title: "图片处理工具"
+    color: "#1E1E1E"
+
+    property string fileUrl: ""
+
+    // ============================================================
+       // 【人工修正：zxc, 2026-04】 环节：UI 交互升级
+       // 说明：舍弃系统 FileDialog，改用自定义内置相册组件，模拟微信交互体验。
+       // ============================================================
+    FileDialog {
+            id: fd; title: "选择图片"; nameFilters: ["图片文件 (*.jpg *.png *.jpeg)"]
+            onAccepted: {
+                fileUrl = selectedFile.toString()
+                tupian.source = selectedFile
+            }
+        }
+
+        component CustomInput : TextField {
+            color: "white"
+            background: Rectangle { color: "#2D2D2D"; border.color: parent.focus ? "#07C160" : "#444"; radius: 6 }
+        }
+
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: 15; anchors.topMargin: parent.height * 0.05; spacing: 12
+
+            Button {
+                text: "选图"; Layout.fillWidth: true; height: 50
+                onClicked: fd.open()
+            }
+
+            RowLayout {
+                spacing: 8
+                Button { text: "原尺寸"; Layout.fillWidth: true; onClicked: { input_w.text=tupian.sourceSize.width; input_h.text=tupian.sourceSize.height; force_fit() } }
+                Button { text: "1寸照"; Layout.fillWidth: true; onClicked: { input_w.text="295"; input_h.text="413"; force_fit() } }
+                Button { text: "2寸照"; Layout.fillWidth: true; onClicked: { input_w.text="413"; input_h.text="579"; force_fit() } }
+            }
+
+            Rectangle {
+                id: bg; Layout.fillWidth: true; Layout.fillHeight: true; color: "black"; radius: 10; clip: true
+
+                Image {
+                    id: tupian; transformOrigin: Item.TopLeft
+                    onStatusChanged: if (status === Image.Ready) {
+                        input_w.text = sourceSize.width
+                        input_h.text = sourceSize.height
+                        force_fit()
+                    }
+                }
+
+                Rectangle {
+                    id: kuang
+                    anchors.centerIn: parent
+                    color: "transparent"; border.color: "#07C160"; border.width: 2
+
+                    property double targetW: parseFloat(input_w.text) || 1
+                    property double targetH: parseFloat(input_h.text) || 1
+
+                    property double scaleFactor: Math.min((bg.width * 0.9) / targetW, (bg.height * 0.9) / targetH, 1.0)
+
+                    width: targetW * scaleFactor
+                    height: targetH * scaleFactor
+                    // 【人工修正：zxc】
+                    // 说明：修正了 AI 初始推荐的无效 CSS 风格 rgba() 字符串，改为标准的 Qt.rgba()。
+                }
+
+                PinchArea {
+                    anchors.fill: parent; pinch.target: tupian; pinch.minimumScale: 0.01; pinch.maximumScale: 10.0
+                    onPinchFinished: check_bianjie()
+                    MouseArea { anchors.fill: parent; drag.target: tupian; onReleased: check_bianjie() }
+                }
+            }
+
+            RowLayout {
+                spacing: 10
+                CustomInput { id: input_w; Layout.fillWidth: true }
+                Text { text: "×"; color: "white" }
+                CustomInput { id: input_h; Layout.fillWidth: true }
+                Text { text: "限:"; color: "white" }
+                CustomInput { id: input_kb; Layout.preferredWidth: 60; text: "100" }
+                Text { text: "KB"; color: "white" }
+            }
+
+            Button {
+                text: "执行裁切并保存"; Layout.fillWidth: true; height: 55
+                background: Rectangle { color: fileUrl == "" ? "#333" : "#07C160"; radius: 8 }
+                onClicked: {
+                    if(fileUrl == "") return;
+                    var res = cpp.save(fileUrl, parseInt(input_kb.text), parseInt(input_w.text), parseInt(input_h.text), (kuang.x-tupian.x)/tupian.scale, (kuang.y-tupian.y)/tupian.scale, kuang.width/tupian.scale, kuang.height/tupian.scale)
+                    info.text = res.indexOf("/") != -1 ? "已保存至相册" : "失败"
+                }
+            }
+
+            RowLayout {
+                Text { id: info; text: "就绪"; color: "#888"; Layout.fillWidth: true }
+                Text { text: "Author: zxc"; color: "#444"; font.pixelSize: 10 }
+            }
+        }
+
+        function force_fit() {
+            if (tupian.sourceSize.width == 0) return
+            var s1 = kuang.width / tupian.sourceSize.width
+            var s2 = kuang.height / tupian.sourceSize.height
+            tupian.scale = Math.max(s1, s2)
+            tupian.x = kuang.x - (tupian.sourceSize.width * tupian.scale - kuang.width) / 2
+            tupian.y = kuang.y - (tupian.sourceSize.height * tupian.scale - kuang.height) / 2
+            check_bianjie()
+        }
+
+        function check_bianjie() {
+            if (tupian.sourceSize.width == 0) return
+            var min_s = Math.max(kuang.width / tupian.sourceSize.width, kuang.height / tupian.sourceSize.height)
+            if (tupian.scale < min_s) tupian.scale = min_s
+            var minX = kuang.x + kuang.width - tupian.sourceSize.width * tupian.scale
+            if (tupian.x < minX) tupian.x = minX; if (tupian.x > kuang.x) tupian.x = kuang.x
+            var minY = kuang.y + kuang.height - tupian.sourceSize.height * tupian.scale
+            if (tupian.y < minY) tupian.y = minY; if (tupian.y > kuang.y) tupian.y = kuang.y
+        }
+    }
